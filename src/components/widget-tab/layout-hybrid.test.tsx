@@ -67,25 +67,22 @@ describe("LayoutHybrid", () => {
     expect(model.onVisibleChange).toHaveBeenCalledWith(true)
   })
 
-  it("lists the nav items in order: Providers, Menu Bar, Colors (no Dock off macOS)", () => {
+  it("lists the nav items in order: Menu Bar, Colors (no Dock off macOS)", () => {
     render(<LayoutHybrid model={makeWidgetTabModel()} />)
     expect(screen.getByRole("tablist")).toHaveAttribute("aria-orientation", "vertical")
-    expect(screen.getAllByRole("tab").map((item) => item.textContent)).toEqual(["Providers", "Menu Bar", "Colors"])
-    expect(tab("Providers")).toHaveAttribute("aria-selected", "true")
+    expect(screen.getAllByRole("tab").map((item) => item.textContent)).toEqual(["Menu Bar", "Colors"])
+    expect(tab("Menu Bar")).toHaveAttribute("aria-selected", "true")
     expect(screen.getByRole("tabpanel")).toBeInTheDocument()
     expect(screen.queryByTestId("widget-dock")).toBeNull()
   })
 
   it("switching tabs swaps the pane", async () => {
     render(<LayoutHybrid model={makeWidgetTabModel()} />)
-    expect(screen.getByTestId("widget-providers")).toBeInTheDocument()
-    expect(screen.queryByTestId("menu-bar-preview-strip")).toBeNull()
-    await openTab("Menu Bar")
     expect(tab("Menu Bar")).toHaveAttribute("aria-selected", "true")
-    expect(tab("Providers")).toHaveAttribute("aria-selected", "false")
-    expect(screen.queryByTestId("widget-providers")).toBeNull()
     expect(screen.getByTestId("menu-bar-preview-strip")).toBeInTheDocument()
     await openTab("Colors")
+    expect(tab("Colors")).toHaveAttribute("aria-selected", "true")
+    expect(tab("Menu Bar")).toHaveAttribute("aria-selected", "false")
     expect(screen.queryByTestId("menu-bar-preview-strip")).toBeNull()
     expect(screen.getByTestId("pace-thresholds")).toBeInTheDocument()
     expect(screen.getByTestId("menu-bar-widget-tone-colors")).toBeInTheDocument()
@@ -94,7 +91,6 @@ describe("LayoutHybrid", () => {
 
   it("shows no presets, only the collapsed Layout / Background accordion with summaries", async () => {
     render(<LayoutHybrid model={makeWidgetTabModel()} />)
-    expect(within(screen.getByTestId("widget-providers")).getByTestId("widget-providers-list")).toBeInTheDocument()
     await openTab("Menu Bar")
     expect(screen.queryByRole("radiogroup", { name: "Widget preset" })).toBeNull()
     expect(screen.queryByTestId("preset-summary")).toBeNull()
@@ -125,9 +121,6 @@ describe("LayoutHybrid", () => {
     await userEvent.click(header("Background"))
     await userEvent.click(screen.getByRole("switch", { name: "Show background" }))
     expect(model.onBackdropChange).toHaveBeenLastCalledWith({ ...model.backdrop, enabled: false })
-    await openTab("Providers")
-    await userEvent.click(screen.getByLabelText("ChatGPT"))
-    expect(model.onProviderIdsChange).toHaveBeenLastCalledWith(["claude"])
   })
 
   it("account name section shows the stored choice and saves a new one", async () => {

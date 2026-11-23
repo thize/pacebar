@@ -56,12 +56,12 @@ function progressMeta(id: string, name: string, labels: string[]): PluginMeta {
 
 const defaultProps = {
   plugins: [
-    { id: "a", name: "Alpha", enabled: true },
-    { id: "b", name: "Beta", enabled: true },
+    { id: "a@x", name: "Alpha", enabled: true },
+    { id: "b@x", name: "Beta", enabled: true },
   ],
   pluginsMeta: [
-    progressMeta("a", "Alpha", ["Session", "Weekly", "Sonnet"]),
-    progressMeta("b", "Beta", ["Extra"]),
+    progressMeta("a@x", "Alpha", ["Session", "Weekly", "Sonnet"]),
+    progressMeta("b@x", "Beta", ["Extra"]),
   ],
   onReorder: vi.fn(),
   onToggle: vi.fn(),
@@ -95,7 +95,7 @@ afterEach(() => {
   cleanup()
 })
 
-const openTab = (name: "General" | "Shortcuts" | "Widget" | "Plugins") =>
+const openTab = (name: "General" | "Shortcuts" | "Widget" | "Providers") =>
   userEvent.click(screen.getByRole("tab", { name }))
 
 describe("SettingsPage", () => {
@@ -105,15 +105,14 @@ describe("SettingsPage", () => {
       <SettingsPage
         {...defaultProps}
         plugins={[
-          { id: "b", name: "Beta", enabled: false },
+          { id: "b@x", name: "Beta", enabled: false },
         ]}
         onToggle={onToggle}
       />
     )
-    await openTab("Plugins")
-    const checkboxes = screen.getAllByRole("checkbox")
-    await userEvent.click(checkboxes[checkboxes.length - 1])
-    expect(onToggle).toHaveBeenCalledWith("b")
+    await openTab("Providers")
+    await userEvent.click(screen.getByRole("switch", { name: "Enable Beta" }))
+    expect(onToggle).toHaveBeenCalledWith("b@x")
   })
 
   it("reorders plugins on drag end", async () => {
@@ -128,7 +127,7 @@ describe("SettingsPage", () => {
         onReorder={onReorder}
       />
     )
-    await openTab("Plugins")
+    await openTab("Providers")
     latestOnDragEnd?.({ active: { id: "a" }, over: { id: "b" } })
     expect(onReorder).toHaveBeenCalledWith(["b", "a"])
   })
@@ -141,7 +140,7 @@ describe("SettingsPage", () => {
         onReorder={onReorder}
       />
     )
-    await openTab("Plugins")
+    await openTab("Providers")
     latestOnDragEnd?.({ active: { id: "a" }, over: null })
     latestOnDragEnd?.({ active: { id: "a" }, over: { id: "a" } })
     expect(onReorder).not.toHaveBeenCalled()
@@ -242,17 +241,17 @@ describe("SettingsPage", () => {
       <SettingsPage
         {...defaultProps}
         plugins={[
-          { id: "a", name: "Alpha", enabled: true },
-          { id: "b", name: "Beta", enabled: true },
+          { id: "a@x", name: "Alpha", enabled: true },
+          { id: "b@x", name: "Beta", enabled: true },
         ]}
-        widgetProviderIds={["a"]}
+        widgetProviderIds={["a@x"]}
         onWidgetProviderIdsChange={onWidgetProviderIdsChange}
       />
     )
 
-    await openTab("Widget")
-    await userEvent.click(screen.getByLabelText("Beta"))
-    expect(onWidgetProviderIdsChange).toHaveBeenCalledWith(["a", "b"])
+    await openTab("Providers")
+    await userEvent.click(screen.getByLabelText("Show Beta in widget"))
+    expect(onWidgetProviderIdsChange).toHaveBeenCalledWith(["a@x", "b@x"])
   })
 
   it("renders the global shortcut section", async () => {
@@ -263,9 +262,9 @@ describe("SettingsPage", () => {
   })
 
   it("shows each enabled provider's metrics in the widget tab", async () => {
-    render(<SettingsPage {...defaultProps} widgetProviderIds={["a"]} />)
-    await openTab("Widget")
-    expect(screen.getByTestId("widget-providers-list")).toBeInTheDocument()
+    render(<SettingsPage {...defaultProps} widgetProviderIds={["a@x"]} />)
+    await openTab("Providers")
+    expect(screen.getByTestId("providers-list")).toBeInTheDocument()
     expect(screen.getByLabelText("Session")).toBeInTheDocument()
     expect(screen.getByLabelText("Extra")).toBeInTheDocument()
   })
@@ -275,13 +274,13 @@ describe("SettingsPage", () => {
     render(
       <SettingsPage
         {...defaultProps}
-        widgetProviderIds={["a"]}
+        widgetProviderIds={["a@x"]}
         onWidgetProviderMetricsChange={onWidgetProviderMetricsChange}
       />
     )
-    await openTab("Widget")
+    await openTab("Providers")
     await userEvent.click(screen.getByLabelText("Sonnet"))
-    expect(onWidgetProviderMetricsChange).toHaveBeenCalledWith({ a: ["Session", "Weekly", "Sonnet"] })
+    expect(onWidgetProviderMetricsChange).toHaveBeenCalledWith({ "a@x": ["Session", "Weekly", "Sonnet"] })
   })
 
   it("does not change metrics of a provider that is hidden from the widget", async () => {
@@ -289,11 +288,11 @@ describe("SettingsPage", () => {
     render(
       <SettingsPage
         {...defaultProps}
-        widgetProviderIds={["a"]}
+        widgetProviderIds={["a@x"]}
         onWidgetProviderMetricsChange={onWidgetProviderMetricsChange}
       />
     )
-    await openTab("Widget")
+    await openTab("Providers")
     await userEvent.click(screen.getByLabelText("Extra"))
     expect(onWidgetProviderMetricsChange).not.toHaveBeenCalled()
   })

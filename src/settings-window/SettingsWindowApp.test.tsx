@@ -156,7 +156,7 @@ vi.mock("@/lib/settings", async () => {
 
 import { SettingsWindowApp } from "@/settings-window/SettingsWindowApp"
 
-const openTab = (name: "General" | "Plugins" | "Widget" | "Shortcuts") =>
+const openTab = (name: "General" | "Providers" | "Widget" | "Shortcuts") =>
   userEvent.click(screen.getByRole("tab", { name }))
 
 describe("SettingsWindowApp", () => {
@@ -215,7 +215,7 @@ describe("SettingsWindowApp", () => {
     state.saveMenuBarWidgetTextColorsMock.mockResolvedValue(undefined)
     state.saveMenuBarWidgetToneModesMock.mockResolvedValue(undefined)
 
-    state.loadPluginSettingsMock.mockResolvedValue({ order: ["a", "b"], disabled: [] })
+    state.loadPluginSettingsMock.mockResolvedValue({ order: ["a@x", "b@x"], disabled: [] })
     state.loadThemeModeMock.mockResolvedValue("system")
     state.loadResetTimerDisplayModeMock.mockResolvedValue("relative")
     state.loadStatsShortcutMock.mockResolvedValue(null)
@@ -233,14 +233,14 @@ describe("SettingsWindowApp", () => {
       if (cmd === "list_plugins") {
         return [
           {
-            id: "a",
+            id: "a@x",
             name: "Alpha",
             iconUrl: "i",
             brandColor: undefined,
             lines: [{ type: "progress", label: "Weekly", scope: "overview" }],
             primaryCandidates: ["Weekly"],
           },
-          { id: "b", name: "Beta", iconUrl: "i", lines: [], primaryCandidates: [] },
+          { id: "b@x", name: "Beta", iconUrl: "i", lines: [], primaryCandidates: [] },
         ]
       }
       return null
@@ -265,18 +265,17 @@ describe("SettingsWindowApp", () => {
 
   it("persists and broadcasts when toggling a plugin", async () => {
     render(<SettingsWindowApp />)
-    // Wait for bootstrap to finish so the Plugins list is populated.
-    await screen.findByRole("tab", { name: "Plugins" })
-    await openTab("Plugins")
+    // Wait for bootstrap to finish so the Providers list is populated.
+    await screen.findByRole("tab", { name: "Providers" })
+    await openTab("Providers")
     await screen.findByText("Alpha")
     state.emitMock.mockClear()
     state.savePluginSettingsMock.mockClear()
-    const checkboxes = await screen.findAllByRole("checkbox")
-    await userEvent.click(checkboxes[checkboxes.length - 1])
+    await userEvent.click(await screen.findByRole("switch", { name: "Enable Beta" }))
     await waitFor(() => expect(state.savePluginSettingsMock).toHaveBeenCalled())
     await waitFor(() => expect(state.emitMock).toHaveBeenCalledWith(
       "settings:plugins-changed",
-      expect.objectContaining({ order: ["a", "b"] })
+      expect.objectContaining({ order: ["a@x", "b@x"] })
     ))
     expect(state.invokeMock).not.toHaveBeenCalledWith("start_probe_batch", expect.anything())
   })
@@ -292,15 +291,15 @@ describe("SettingsWindowApp", () => {
 
   it("reloads the plugin list when an account is added", async () => {
     render(<SettingsWindowApp />)
-    await openTab("Plugins")
+    await openTab("Providers")
     await screen.findByText("Alpha")
     await waitFor(() => expect(state.eventHandlers["accounts:changed"]).toBeDefined())
 
     state.invokeMock.mockImplementation(async (cmd: string) => {
       if (cmd === "list_plugins") {
         return [
-          { id: "a", name: "Alpha", iconUrl: "i", lines: [], primaryCandidates: [] },
-          { id: "b", name: "Beta", iconUrl: "i", lines: [], primaryCandidates: [] },
+          { id: "a@x", name: "Alpha", iconUrl: "i", lines: [], primaryCandidates: [] },
+          { id: "b@x", name: "Beta", iconUrl: "i", lines: [], primaryCandidates: [] },
           { id: "a@1a2b3c4d", name: "Alpha · work", iconUrl: "i", lines: [], primaryCandidates: [] },
         ]
       }
@@ -315,11 +314,11 @@ describe("SettingsWindowApp", () => {
 
   it("saves the widget metrics of a provider when a metric is unchecked", async () => {
     render(<SettingsWindowApp />)
-    await screen.findByRole("tab", { name: "Widget" })
-    await openTab("Widget")
+    await screen.findByRole("tab", { name: "Providers" })
+    await openTab("Providers")
     // Alpha's default selection is its only progress metric, Weekly.
     await userEvent.click(await screen.findByLabelText("Weekly"))
-    expect(state.saveWidgetProviderMetricsMock).toHaveBeenCalledWith({ a: [] })
+    expect(state.saveWidgetProviderMetricsMock).toHaveBeenCalledWith({ "a@x": [] })
   })
 
   it("renders the global shortcut section", async () => {

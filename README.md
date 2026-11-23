@@ -46,7 +46,7 @@ Sign in from Settings → Accounts:
 - [**OpenRouter**](docs/providers/openrouter.md) / balance, spend history, key limits (API key)
 - [**Z.ai**](docs/providers/zai.md) / session, weekly, web searches (API key)
 
-Read from local files (enable in Settings → Plugins):
+Read from local files (not listed in Settings → Providers, off by default):
 
 - [**Factory / Droid**](docs/providers/factory.md) / standard, premium tokens
 - [**JetBrains AI Assistant**](docs/providers/jetbrains-ai-assistant.md) / quota, remaining

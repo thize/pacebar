@@ -14,13 +14,12 @@ export interface ProvidersListProps {
   variant?: "cards" | "compact"
 }
 
-/** Providers shown in the widget, each with the metrics it shows. Reads/writes `providerIds` / `providerMetrics`. */
-export function ProvidersList({ model, variant = "cards" }: ProvidersListProps) {
-  const { plugins, pluginsMeta, providerIds, onProviderIdsChange, providerMetrics, onProviderMetricsChange } = model
-  const metaById = new Map(pluginsMeta.map((meta) => [meta.id, meta]))
-  const enabledPlugins = plugins.filter((plugin) => plugin.enabled)
-  const shownProviderIds = new Set(providerIds ?? enabledPlugins.map((plugin) => plugin.id))
-  const compact = variant === "compact"
+/** Which providers / metrics the widget shows, and the toggles that change them. Shared by every provider list. */
+export function getProviderSelection(model: WidgetProvidersModel) {
+  const { plugins, providerIds, onProviderIdsChange, providerMetrics, onProviderMetricsChange } = model
+  const shownProviderIds = new Set(
+    providerIds ?? plugins.filter((plugin) => plugin.enabled).map((plugin) => plugin.id)
+  )
 
   const getSelectedMetrics = (id: string, meta: PluginMeta): Set<string> =>
     new Set(providerMetrics[id] ?? getDefaultProviderMetrics(meta))
@@ -39,6 +38,17 @@ export function ProvidersList({ model, variant = "cards" }: ProvidersListProps) 
     const ordered = getProviderMetricOptions(meta).filter((option) => next.has(option))
     onProviderMetricsChange({ ...providerMetrics, [plugin.id]: ordered })
   }
+
+  return { shownProviderIds, getSelectedMetrics, handleProviderToggle, handleMetricToggle }
+}
+
+/** Providers shown in the widget, each with the metrics it shows. Reads/writes `providerIds` / `providerMetrics`. */
+export function ProvidersList({ model, variant = "cards" }: ProvidersListProps) {
+  const { plugins, pluginsMeta } = model
+  const metaById = new Map(pluginsMeta.map((meta) => [meta.id, meta]))
+  const enabledPlugins = plugins.filter((plugin) => plugin.enabled)
+  const { shownProviderIds, getSelectedMetrics, handleProviderToggle, handleMetricToggle } = getProviderSelection(model)
+  const compact = variant === "compact"
 
   return (
     <div

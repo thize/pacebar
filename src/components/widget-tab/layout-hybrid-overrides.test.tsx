@@ -54,24 +54,13 @@ const openTab = (name: string) => userEvent.click(screen.getByRole("tab", { name
 const note = () => screen.queryByTestId("override-note")
 
 describe("LayoutHybrid overrides", () => {
-  it("shows no note on Providers and Colors while nothing is overridden", async () => {
+  it("shows no note on Colors while nothing is overridden", async () => {
     state.mac = true
     render(<LayoutHybrid model={makeWidgetTabModel()} />)
     await openTab("Colors")
     expect(screen.getByTestId("widget-colors")).toBeInTheDocument()
     await Promise.resolve()
     expect(note()).toBeNull()
-  })
-
-  it("notes which surfaces use their own providers", async () => {
-    state.mac = true
-    state.stored = { menuBar: ownProviders }
-    render(<LayoutHybrid model={makeWidgetTabModel()} />)
-    await waitFor(() => expect(note()).toHaveTextContent("Menu Bar uses its own providers."))
-    state.stored = { menuBar: ownProviders, dock: ownProviders }
-    cleanup()
-    render(<LayoutHybrid model={makeWidgetTabModel()} />)
-    await waitFor(() => expect(note()).toHaveTextContent("Dock and Menu Bar use their own providers."))
   })
 
   it("notes which surfaces use their own colors", async () => {
@@ -84,12 +73,11 @@ describe("LayoutHybrid overrides", () => {
 
   it("does not mention the providers note on the Colors tab", async () => {
     state.mac = true
-    state.stored = { dock: ownProviders }
+    state.stored = { dock: ownProviders, menuBar: ownColors }
     render(<LayoutHybrid model={makeWidgetTabModel()} />)
-    await waitFor(() => expect(note()).toHaveTextContent("Dock uses its own providers."))
     await openTab("Colors")
-    await Promise.resolve()
-    expect(note()).toBeNull()
+    await waitFor(() => expect(note()).toHaveTextContent("Menu Bar uses its own colors."))
+    expect(note()).not.toHaveTextContent("providers")
   })
 
   it("on Windows names only the Taskbar", async () => {

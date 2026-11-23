@@ -1,12 +1,11 @@
 import { useEffect, useState, type ComponentType } from "react"
-import { ContrastIcon, DockIcon, PanelTopIcon, SquareCheckBigIcon } from "lucide-react"
+import { ContrastIcon, DockIcon, PanelTopIcon } from "lucide-react"
 import { AccountLabelPicker, MENU_BAR_ACCOUNT_LABEL_NAMES } from "@/components/widget-tab/account-label-picker"
 import { BackdropControls } from "@/components/widget-tab/backdrop-controls"
 import { ResetColorsButton, TextColorRows, ToneRows } from "@/components/widget-tab/color-rows"
 import { MenuBarPreviewStrip } from "@/components/widget-tab/menu-bar-preview-strip"
 import { DockOverlaySection } from "@/components/widget-tab/dock-overlay-section"
 import { PaceThresholds } from "@/components/widget-tab/pace-thresholds"
-import { ProvidersList } from "@/components/widget-tab/providers-list"
 import { Section } from "@/components/widget-tab/section"
 import { StylePicker } from "@/components/widget-tab/style-picker"
 import { summarizeBackdrop, summarizeStyle } from "@/components/widget-tab/summaries"
@@ -24,7 +23,7 @@ import {
 import { cn } from "@/lib/utils"
 
 type SectionId = "layout" | "background" | "account"
-type PaneId = "providers" | "dock" | "menubar" | "colors"
+type PaneId = "dock" | "menubar" | "colors"
 
 const PANE_HEADING = "pb-1 text-[11px] font-semibold uppercase tracking-wider text-muted-foreground"
 
@@ -117,15 +116,15 @@ function ColorsPane({ model }: { model: WidgetTabModel }) {
 }
 
 /**
- * Widget tab, "sidebar" layout: a vertical nav (Providers, Dock on macOS, Menu Bar / Taskbar, Colors) and the pane of
- * the selected item. Providers and Colors apply to every surface (widget and Dock overlay) unless it overrides them.
+ * Widget tab, "sidebar" layout: a vertical nav (Dock on macOS, Menu Bar / Taskbar, Colors) and the pane of the selected
+ * item. Colors apply to every surface (widget and Dock overlay) unless it overrides them. Which providers the widget
+ * shows is picked in Settings → Providers.
  */
 export function LayoutHybrid({ model }: WidgetTabLayoutProps) {
   const surface = widgetSurfaceName()
-  const [selected, setSelected] = useState<PaneId>("providers")
+  const [selected, setSelected] = useState<PaneId>("menubar")
 
   const panes: { id: PaneId; name: string; Icon: ComponentType<{ className?: string }> }[] = [
-    { id: "providers", name: "Providers", Icon: SquareCheckBigIcon },
     ...(isMacPlatform() ? [{ id: "dock" as const, name: "Dock", Icon: DockIcon }] : []),
     { id: "menubar", name: surface === "menu bar" ? "Menu Bar" : "Taskbar", Icon: PanelTopIcon },
     { id: "colors", name: "Colors", Icon: ContrastIcon },
@@ -159,14 +158,6 @@ export function LayoutHybrid({ model }: WidgetTabLayoutProps) {
       </div>
 
       <div role="tabpanel" id="widget-pane" aria-labelledby={`widget-nav-${selected}`} className="min-w-0 flex-1">
-        {selected === "providers" && (
-          <>
-            <div className="overflow-hidden rounded-lg border border-border/60 bg-card px-3 py-2" data-testid="widget-providers">
-              <ProvidersList model={model} variant="compact" />
-            </div>
-            <OverrideNote part="providers" />
-          </>
-        )}
         {selected === "dock" && <DockOverlaySection model={model} />}
         {selected === "menubar" && <MenuBarPane globalModel={model} surface={surface} />}
         {selected === "colors" && <ColorsPane model={model} />}

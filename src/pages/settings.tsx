@@ -1,23 +1,6 @@
 import { useState } from "react";
-import {
-  DndContext,
-  closestCenter,
-  KeyboardSensor,
-  PointerSensor,
-  useSensor,
-  useSensors,
-  type DragEndEvent,
-} from "@dnd-kit/core";
-import {
-  arrayMove,
-  SortableContext,
-  sortableKeyboardCoordinates,
-  useSortable,
-  verticalListSortingStrategy,
-} from "@dnd-kit/sortable";
-import { CSS } from "@dnd-kit/utilities";
-import { GripVertical } from "lucide-react";
 import { Checkbox } from "@/components/ui/checkbox";
+import { ProvidersTab } from "@/components/providers-tab";
 import { Button } from "@/components/ui/button";
 import { GlobalShortcutSection } from "@/components/global-shortcut-section";
 import { AccountsTab } from "@/components/accounts/accounts-tab";
@@ -45,69 +28,6 @@ interface PluginConfig {
   id: string;
   name: string;
   enabled: boolean;
-}
-
-function SortablePluginItem({
-  plugin,
-  onToggle,
-}: {
-  plugin: PluginConfig;
-  onToggle: (id: string) => void;
-}) {
-  const {
-    attributes,
-    listeners,
-    setNodeRef,
-    transform,
-    transition,
-    isDragging,
-  } = useSortable({ id: plugin.id });
-
-  const style = {
-    transform: CSS.Transform.toString(transform),
-    transition,
-  };
-
-  return (
-    <div
-      ref={setNodeRef}
-      style={style}
-      onClick={() => onToggle(plugin.id)}
-      className={cn(
-        "flex items-center gap-3 px-3 py-2 rounded-md bg-card cursor-pointer",
-        "border border-transparent",
-        isDragging && "opacity-50 border-border"
-      )}
-    >
-      <button
-        type="button"
-        onClick={(e) => e.stopPropagation()}
-        className="touch-none cursor-grab active:cursor-grabbing text-muted-foreground hover:text-foreground transition-colors"
-        {...attributes}
-        {...listeners}
-      >
-        <GripVertical className="h-4 w-4" />
-      </button>
-
-      <span
-        className={cn(
-          "flex-1 text-sm",
-          !plugin.enabled && "text-muted-foreground"
-        )}
-      >
-        {plugin.name}
-      </span>
-
-      {/* Wrap to stop Base UI's internal input.click() from bubbling to the row div */}
-      <span onClick={(e) => e.stopPropagation()}>
-        <Checkbox
-          key={`${plugin.id}-${plugin.enabled}`}
-          checked={plugin.enabled}
-          onCheckedChange={() => onToggle(plugin.id)}
-        />
-      </span>
-    </div>
-  );
 }
 
 interface SettingsPageProps {
@@ -182,30 +102,12 @@ export function SettingsPage({
     onActiveTabChange?.(tab);
   };
 
-  const sensors = useSensors(
-    useSensor(PointerSensor),
-    useSensor(KeyboardSensor, {
-      coordinateGetter: sortableKeyboardCoordinates,
-    })
-  );
-
-  const handleDragEnd = (event: DragEndEvent) => {
-    const { active, over } = event;
-
-    if (over && active.id !== over.id) {
-      const oldIndex = plugins.findIndex((item) => item.id === active.id);
-      const newIndex = plugins.findIndex((item) => item.id === over.id);
-      if (oldIndex === -1 || newIndex === -1) return;
-      const next = arrayMove(plugins, oldIndex, newIndex);
-      onReorder(next.map((item) => item.id));
-    }
-  };
   return (
     <Tabs value={effectiveTab} onValueChange={handleTabChange} className="py-3">
       <TabsList className="w-full">
         <TabsTrigger value="accounts">Accounts</TabsTrigger>
         <TabsTrigger value="general">General</TabsTrigger>
-        <TabsTrigger value="plugins">Plugins</TabsTrigger>
+        <TabsTrigger value="providers">Providers</TabsTrigger>
         <TabsTrigger value="widget">Widget</TabsTrigger>
         <TabsTrigger value="shortcuts">Shortcuts</TabsTrigger>
       </TabsList>
@@ -301,33 +203,19 @@ export function SettingsPage({
       </section>
       </TabsContent>
 
-      <TabsContent value="plugins" className="space-y-4">
-      <section>
-        <h3 className="text-lg font-semibold mb-0">Plugins</h3>
-        <p className="text-sm text-muted-foreground mb-2">
-          Your AI coding lineup
-        </p>
-        <div className="bg-muted/50 rounded-lg p-1 space-y-1">
-          <DndContext
-            sensors={sensors}
-            collisionDetection={closestCenter}
-            onDragEnd={handleDragEnd}
-          >
-            <SortableContext
-              items={plugins.map((p) => p.id)}
-              strategy={verticalListSortingStrategy}
-            >
-              {plugins.map((plugin) => (
-                <SortablePluginItem
-                  key={plugin.id}
-                  plugin={plugin}
-                  onToggle={onToggle}
-                />
-              ))}
-            </SortableContext>
-          </DndContext>
-        </div>
-      </section>
+      <TabsContent value="providers" className="space-y-4">
+        <ProvidersTab
+          model={{
+            plugins,
+            pluginsMeta,
+            providerIds: widgetProviderIds,
+            onProviderIdsChange: onWidgetProviderIdsChange,
+            providerMetrics: widgetProviderMetrics,
+            onProviderMetricsChange: onWidgetProviderMetricsChange,
+          }}
+          onReorder={onReorder}
+          onToggle={onToggle}
+        />
       </TabsContent>
 
       <TabsContent value="widget" className="space-y-4">

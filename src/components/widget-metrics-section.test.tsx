@@ -90,58 +90,6 @@ async function openSection(title: string) {
 }
 
 describe("WidgetMetricsSection", () => {
-  it("checks the default metrics of an account provider", async () => {
-    renderSection()
-    // "Session" is shown for Claude (first) and Codex; Claude's comes first.
-    const claudeSessionLabel = screen.getAllByText("Session")[0].closest("label")!
-    expect(within(claudeSessionLabel).getByRole("checkbox")).toHaveAttribute("aria-checked", "true")
-    const sonnetLabel = screen.getByText("Sonnet").closest("label")!
-    expect(within(sonnetLabel).getByRole("checkbox")).toHaveAttribute("aria-checked", "false")
-  })
-
-  it("saves the full metric array in manifest order when a metric is toggled", async () => {
-    const { onWidgetProviderMetricsChange } = renderSection({
-      widgetProviderMetrics: { "claude@1a2b3c4d": ["Weekly"] },
-    })
-
-    await userEvent.click(screen.getByLabelText("Sonnet"))
-    expect(onWidgetProviderMetricsChange).toHaveBeenLastCalledWith({
-      "claude@1a2b3c4d": ["Weekly", "Sonnet"],
-    })
-
-    // Props are not re-rendered by the test, so Session is toggled on top of ["Weekly"].
-    await userEvent.click(screen.getAllByLabelText("Session")[0])
-    expect(onWidgetProviderMetricsChange).toHaveBeenLastCalledWith({
-      "claude@1a2b3c4d": ["Session", "Weekly"],
-    })
-  })
-
-  it("keeps other providers' selections when one provider changes", async () => {
-    const { onWidgetProviderMetricsChange } = renderSection({
-      widgetProviderMetrics: { codex: ["Weekly"] },
-    })
-
-    await userEvent.click(screen.getByLabelText("Sonnet"))
-    expect(onWidgetProviderMetricsChange).toHaveBeenLastCalledWith({
-      codex: ["Weekly"],
-      "claude@1a2b3c4d": ["Session", "Weekly", "Sonnet"],
-    })
-  })
-
-  it("does not save metric changes for a provider hidden from the widget", async () => {
-    const { onWidgetProviderMetricsChange } = renderSection({ widgetProviderIds: ["codex"] })
-
-    await userEvent.click(screen.getByLabelText("Sonnet"))
-    expect(onWidgetProviderMetricsChange).not.toHaveBeenCalled()
-  })
-
-  it("toggling a provider saves the shown provider ids in plugin order", async () => {
-    const { onWidgetProviderIdsChange } = renderSection({ widgetProviderIds: ["codex"] })
-
-    await userEvent.click(screen.getByLabelText("Claude · work"))
-    expect(onWidgetProviderIdsChange).toHaveBeenCalledWith(["claude@1a2b3c4d", "codex"])
-  })
-
   it("on Windows shows the same widget tab with taskbar wording", async () => {
     platform.windows = true
     const { onWidgetVisibleChange } = renderSection({ widgetVisible: false })
@@ -449,19 +397,6 @@ describe("WidgetMetricsSection", () => {
       renderSection()
       await openSection("Colors")
       expect(screen.queryByRole("button", { name: "Reset all" })).toBeNull()
-    })
-
-    it("lists providers and metrics compactly in the Providers section", async () => {
-      platform.mac = true
-      const { onWidgetProviderIdsChange, onWidgetProviderMetricsChange } = renderSection({
-        widgetProviderMetrics: { "claude@1a2b3c4d": ["Weekly"] },
-      })
-      expect(screen.getByTestId("widget-providers-list")).toBeInTheDocument()
-
-      await userEvent.click(screen.getByLabelText("Sonnet"))
-      expect(onWidgetProviderMetricsChange).toHaveBeenLastCalledWith({ "claude@1a2b3c4d": ["Weekly", "Sonnet"] })
-      await userEvent.click(screen.getByLabelText("Codex"))
-      expect(onWidgetProviderIdsChange).toHaveBeenLastCalledWith(["claude@1a2b3c4d"])
     })
 
     it("the visibility switch reports changes", async () => {
