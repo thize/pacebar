@@ -127,6 +127,28 @@ describe("useTaskbarWidgetSync", () => {
     expect(sentPayload()?.widgetImage).toBeNull()
   })
 
+  it.each(["throws", "is empty"])("renders the same content again on the next tick when the image %s", async (failure) => {
+    state.mac = true
+    if (failure === "throws") state.pngMock.mockRejectedValue(new Error("no canvas"))
+    else state.pngMock.mockResolvedValue("")
+    vi.spyOn(console, "error").mockImplementation(() => {})
+    const { rerender } = renderHook(() => useTaskbarWidgetSync())
+    await waitFor(() => expect(sentPayload()).toBeDefined())
+    await act(async () => {})
+    expect(lastPayload()?.menuBarImage).toBeFalsy()
+
+    state.pngMock.mockResolvedValue("PNG")
+    rerender()
+    await waitFor(() => expect(lastPayload()?.menuBarImage).toBe("PNG"))
+
+    // Once the image is up, the same content is not sent again.
+    await act(async () => {})
+    const sent = state.invokeMock.mock.calls.length
+    rerender()
+    await act(async () => {})
+    expect(state.invokeMock.mock.calls.length).toBe(sent)
+  })
+
   it("sends no Dock overlays while the style is off", async () => {
     state.mac = true
     state.dockStyle = "off"

@@ -289,7 +289,9 @@ export function useTaskbarWidgetSync(): void {
       }
       try {
         await invoke("taskbar_widget_update", { payload })
-        lastSentKeyRef.current = draftKey
+        // Without its image the widget shows plain text: forget the key so the next tick renders again.
+        const missingImage = rendered && providers.length > 0 && !(mac ? payload.menuBarImage : payload.widgetImage)
+        lastSentKeyRef.current = missingImage ? null : draftKey
       } catch (error) {
         console.error("Failed to update taskbar widget:", error)
       }

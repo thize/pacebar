@@ -165,7 +165,7 @@ fn apply(app: &AppHandle, display: Display) {
         Display::Image { png, backdrop } => match tauri::image::Image::from_bytes(png) {
             Ok(image) => tray
                 .set_icon_with_as_template(Some(image), false)
-                .and_then(|_| tray.set_title(None::<&str>))
+                .and_then(|_| tray.set_title(Some(native_title(&display))))
                 .map(|_| {
                     resize_status_image(&tray, png);
                     sync_backdrop(&tray, backdrop.as_ref());
@@ -175,11 +175,8 @@ fn apply(app: &AppHandle, display: Display) {
                 return;
             }
         },
-        Display::Title(title) => set_default_icon(app, &tray)
-            .and_then(|_| tray.set_title(Some(title.as_str())))
-            .map(|_| sync_backdrop(&tray, None)),
-        Display::Default => set_default_icon(app, &tray)
-            .and_then(|_| tray.set_title(None::<&str>))
+        Display::Title(_) | Display::Default => set_default_icon(app, &tray)
+            .and_then(|_| tray.set_title(Some(native_title(&display))))
             .map(|_| sync_backdrop(&tray, None)),
     };
     match result {
@@ -189,6 +186,15 @@ fn apply(app: &AppHandle, display: Display) {
     // The new image may sit on a different bar look than the previous one.
     drop(last);
     check_appearance(app);
+}
+
+/// Text of the menu bar button. Always a string: tray-icon ignores `set_title(None)`, which would leave
+/// an earlier fallback title under the image and widen the item.
+fn native_title(display: &Display) -> &str {
+    match display {
+        Display::Title(title) => title,
+        Display::Image { .. } | Display::Default => "",
+    }
 }
 
 /// Height (pt) the widget image is shown at. tray-icon forces 18pt, but the
@@ -463,6 +469,14 @@ mod tests {
         png.extend_from_slice(&height.to_be_bytes());
         png.extend_from_slice(&[8, 6, 0, 0, 0]);
         png
+    }
+
+    #[test]
+    fn only_the_text_fallback_has_a_native_title() {
+        assert_eq!(native_title(&Display::Title("55%".into())), "55%");
+        // "" (not a skipped update) clears the title left by an earlier fallback.
+        assert_eq!(native_title(&Display::Image { png: vec![1], backdrop: None }), "");
+        assert_eq!(native_title(&Display::Default), "");
     }
 
     #[test]
