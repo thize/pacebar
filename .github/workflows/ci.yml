@@ -3,6 +3,15 @@ name: CI
 on:
   pull_request:
     branches: [main, develop]
+    # These jobs only build the frontend and run JS/TS tests. Any other file runs all checks.
+    paths-ignore:
+      - "*.md"
+      - "docs/**"
+      - "assets/readme/**"
+      - "src-tauri/src/**/*.rs"
+      - ".github/actions/setup-build/action.yml"
+      - ".github/workflows/publish.yml"
+      - ".github/workflows/warm-release-cache.yml"
 
 permissions:
   contents: read
