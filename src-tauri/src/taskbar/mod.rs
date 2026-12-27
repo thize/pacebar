@@ -16,7 +16,9 @@ mod win;
 #[cfg(target_os = "macos")]
 mod dock;
 #[cfg(target_os = "macos")]
-pub(crate) mod dock_owners;
+mod dock_owners;
+#[cfg(target_os = "macos")]
+pub(crate) use dock_owners::activate_running_claude;
 #[cfg(target_os = "macos")]
 mod mac;
 

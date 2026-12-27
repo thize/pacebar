@@ -5,7 +5,7 @@
 use objc2_app_kit::NSRunningApplication;
 use objc2_foundation::NSString;
 use std::ffi::c_void;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 /// Pairs an app's running Dock tiles with its processes. A tile keeps its process while both live; tiles without one
 /// take the processes no tile has, oldest first (the Dock adds tiles in launch order).
@@ -120,27 +120,39 @@ pub(super) fn process_account(pid: i32) -> Option<String> {
     crate::claude_desktop::signed_in_account(user_data_dir(&args).as_deref())
 }
 
-/// Whether a process with these args was started with this data folder (`None`: no `--user-data-dir`,
-/// i.e. the app's default folder).
-fn started_with(args: &[String], dir: Option<&std::path::Path>) -> bool {
-    user_data_dir(args).as_deref() == dir
+/// An unreadable process may own this profile. Keep looking for a match, but don't start a duplicate.
+fn profile_pid(
+    pids: &[i32],
+    dir: Option<&Path>,
+    read_args: impl Fn(i32) -> Option<Vec<String>>,
+) -> Result<Option<i32>, String> {
+    let mut unmatched = Ok(None);
+    for &pid in pids {
+        let Some(args) = read_args(pid) else {
+            unmatched = Err("Cannot identify the running Claude Desktop profile. Try again.".into());
+            continue;
+        };
+        if user_data_dir(&args).as_deref() == dir {
+            return Ok(Some(pid));
+        }
+    }
+    unmatched
 }
 
-/// Brings forward the running copy of `bundle_id` started with this data folder (`None`: the default
-/// folder). False when none runs.
-pub(crate) fn activate_running(bundle_id: &str, dir: Option<&std::path::Path>) -> bool {
-    use objc2_app_kit::NSApplicationActivationOptions;
-    for pid in app_pids(bundle_id) {
-        if !process_args(pid).is_some_and(|args| started_with(&args, dir)) {
-            continue;
-        }
-        let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) else { continue };
-        app.unhide();
-        #[allow(deprecated)]
-        app.activateWithOptions(NSApplicationActivationOptions::ActivateAllWindows);
-        return true;
+/// Only Ok(false) allows a new launch. A failed activation must not open a second copy.
+pub(crate) fn activate_running_claude(dir: Option<&Path>) -> Result<bool, String> {
+    let pids = app_pids("com.anthropic.claudefordesktop");
+    let Some(pid) = profile_pid(&pids, dir, process_args)? else {
+        return Ok(false);
+    };
+    let Some(app) = NSRunningApplication::runningApplicationWithProcessIdentifier(pid) else {
+        return Ok(false); // The matching copy quit.
+    };
+    app.unhide();
+    if !app.activateWithOptions(objc2_app_kit::NSApplicationActivationOptions::ActivateAllWindows) {
+        return Err("Cannot bring Claude Desktop to the front.".into());
     }
-    false
+    Ok(true)
 }
 
 #[cfg(test)]
@@ -207,15 +219,27 @@ mod tests {
         assert_eq!(user_data_dir(&["/A/Claude".to_string()]), None);
     }
 
+    fn claude_args(pid: i32) -> Option<Vec<String>> {
+        match pid {
+            1 => Some(vec!["Claude".into()]),
+            2 => Some(vec!["Claude".into(), "--user-data-dir=/Work Account".into()]),
+            _ => None,
+        }
+    }
+
     #[test]
     fn matches_only_the_copy_started_with_that_folder() {
-        let main = vec!["/A/Claude".to_string()];
-        let extra = vec!["/A/Claude".to_string(), "--user-data-dir=/x/y".to_string()];
-        let dir = std::path::Path::new("/x/y");
-        assert!(started_with(&main, None));
-        assert!(!started_with(&main, Some(dir)));
-        assert!(started_with(&extra, Some(dir)));
-        assert!(!started_with(&extra, None));
-        assert!(!started_with(&extra, Some(std::path::Path::new("/x/z"))));
+        let work = Some(Path::new("/Work Account"));
+        assert_eq!(profile_pid(&[2, 1], None, claude_args), Ok(Some(1)));
+        assert_eq!(profile_pid(&[1, 2], work, claude_args), Ok(Some(2)));
+        assert_eq!(profile_pid(&[1, 2], Some(Path::new("/Work")), claude_args), Ok(None));
+        assert_eq!(profile_pid(&[], None, claude_args), Ok(None));
+    }
+
+    #[test]
+    fn unreadable_profiles_neither_match_nor_allow_a_duplicate() {
+        assert!(profile_pid(&[3, 2], None, claude_args).is_err());
+        assert!(profile_pid(&[1, 3], Some(Path::new("/Work")), claude_args).is_err());
+        assert_eq!(profile_pid(&[3, 1], None, claude_args), Ok(Some(1)));
     }
 }
