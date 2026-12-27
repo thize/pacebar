@@ -16,11 +16,11 @@ jobs:
       matrix:
         include:
           - platform: windows-latest
-            args: ""
+            target: ""
           - platform: macos-latest
-            args: "--target aarch64-apple-darwin"
+            target: aarch64-apple-darwin
           - platform: macos-latest
-            args: "--target x86_64-apple-darwin"
+            target: x86_64-apple-darwin
     runs-on: ${{ matrix.platform }}
     # The checks below are bash scripts; Windows runners default to PowerShell.
     defaults:
@@ -36,25 +36,10 @@ jobs:
         with:
           ref: ${{ env.RELEASE_TAG }}
 
-      - name: Setup Rust (Windows)
-        if: matrix.platform == 'windows-latest'
-        uses: dtolnay/rust-toolchain@stable
+      - uses: ./.github/actions/setup-build
+        with:
+          target: ${{ matrix.target }}
 
-      - name: Setup Rust (macOS)
-        if: matrix.platform == 'macos-latest'
-        uses: dtolnay/rust-toolchain@stable
-        with:
-          targets: aarch64-apple-darwin,x86_64-apple-darwin
-      - uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./src-tauri -> target"
-
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: "latest"
-      - run: bun install
-      - name: Bundle plugins
-        run: bun run bundle:plugins
       - name: Verify bundled plugins
         run: |
           COUNT=$(find src-tauri/resources/bundled_plugins -maxdepth 2 -name plugin.json | wc -l | tr -d ' ')
@@ -128,7 +113,7 @@ jobs:
           releaseDraft: false
           prerelease: false
           includeUpdaterJson: true
-          args: ${{ matrix.args }}
+          args: ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
 
       - name: Verify updater assets uploaded
         env:
