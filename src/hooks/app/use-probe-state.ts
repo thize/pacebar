@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react"
+import { useCallback, useRef, useState } from "react"
 import type { CachedPluginOutput, PluginFailure, PluginOutput } from "@/lib/plugin-types"
 import type { PluginState } from "@/hooks/app/types"
 import { saveRefreshBackoffs } from "@/lib/refresh-backoff-store"
@@ -19,10 +19,9 @@ type UseProbeStateArgs = {
 export function useProbeState({ onProbeResult, persistBackoffs = false }: UseProbeStateArgs) {
   const [pluginStates, setPluginStates] = useState<Record<string, PluginState>>({})
 
+  // Only updatePluginStates writes this ref. A delayed effect from the loading render
+  // could otherwise overwrite results that arrived before the next render.
   const pluginStatesRef = useRef(pluginStates)
-  useEffect(() => {
-    pluginStatesRef.current = pluginStates
-  }, [pluginStates])
 
   const manualRefreshIdsRef = useRef<Set<string>>(new Set())
 

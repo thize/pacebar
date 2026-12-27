@@ -1,4 +1,5 @@
 import { renderHook, act } from "@testing-library/react"
+import { useEffect, useLayoutEffect } from "react"
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest"
 import type { PluginOutput } from "@/lib/plugin-types"
 import { useProbeState } from "@/hooks/app/use-probe-state"
@@ -13,6 +14,41 @@ vi.mock("@/lib/refresh-backoff-store", () => ({
 }))
 
 describe("useProbeState", () => {
+  it("keeps both Codex results when Claude finishes across the same render", () => {
+    const reading = (providerId: string, used: number): PluginOutput => ({
+      providerId,
+      displayName: providerId,
+      iconUrl: "",
+      lines: [{ type: "progress", label: "Weekly", used, limit: 100, format: { kind: "percent" } }],
+    })
+    const { result, rerender } = renderHook(({ deliver }) => {
+      const probe = useProbeState({})
+      const { handleProbeResult } = probe
+      // Deliver results either side of the passive effects for the loading render.
+      useLayoutEffect(() => {
+        if (!deliver) return
+        handleProbeResult(reading("codex@a", 51))
+        handleProbeResult(reading("codex@b", 16))
+      }, [deliver, handleProbeResult])
+      useEffect(() => {
+        if (deliver) handleProbeResult(reading("claude", 72))
+      }, [deliver, handleProbeResult])
+      return probe
+    }, { initialProps: { deliver: false } })
+
+    act(() => {
+      result.current.handleProbeResult(reading("codex@a", 24))
+      result.current.setLoadingForPlugins(["codex@a", "codex@b", "claude"])
+      rerender({ deliver: true })
+    })
+
+    expect(result.current.pluginStates).toMatchObject({
+      "codex@a": { loading: false, data: { lines: [{ used: 51 }] } },
+      "codex@b": { loading: false, data: { lines: [{ used: 16 }] } },
+      claude: { loading: false, data: { lines: [{ used: 72 }] } },
+    })
+  })
+
   it("updates pluginStatesRef synchronously when marking plugins loading", () => {
     const { result } = renderHook(() => useProbeState({}))
 
