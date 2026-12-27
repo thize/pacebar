@@ -1,55 +1,58 @@
-name: Compare release cache refresh
+name: Compare test splits
 on:
   push:
     branches: [chore/ci-timings]
 permissions:
   contents: read
 jobs:
-  refresh:
+  tests:
+    name: ${{ matrix.suite }} ${{ matrix.shard }}
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-latest, macos-26-intel]
-        mode: [full, lookup]
+        suite: [baseline, projects, app]
+        shard: [1, 2, 3]
         include:
-          - os: macos-26-intel
-            target: aarch64-apple-darwin
-          - { os: macos-26-intel, target: x86_64-apple-darwin, mode: full }
-          - { os: macos-26-intel, target: x86_64-apple-darwin, mode: lookup }
-    runs-on: ${{ matrix.os }}
+          - suite: plugin
+            shard: 1
+          - suite: build-and-plugin
+            shard: 1
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+      - run: bun install
+      - name: Compare tests with the same worker count
+        env:
+          SUITE: ${{ matrix.suite }}
+          SHARD: ${{ matrix.shard }}
+        run: |
+          case $SUITE in
+            baseline) cp baseline.config.ts vite.config.ts; args=(--shard="$SHARD/3");;
+            projects) args=(--shard="$SHARD/3");;
+            app) args=(--project=app --shard="$SHARD/3");;
+            build-and-plugin) args=(--project=plugins);;
+            plugin) cp baseline.config.ts vite.config.ts; args=(plugins/);;
+          esac
+          for i in 1 2 3 4 5; do
+            if [[ $SUITE == build-and-plugin ]]; then time bun run build; fi
+            time bun run test "${args[@]}" > "$RUNNER_TEMP/test.log" 2>&1 || { tail -80 "$RUNNER_TEMP/test.log"; exit 1; }
+            grep -E "Test Files|Tests  |Duration " "$RUNNER_TEMP/test.log"
+          done
+  refresh:
+    name: ARM cache ${{ matrix.mode }}
+    strategy:
+      matrix:
+        mode: [full, lookup]
+    runs-on: macos-26-intel
     steps:
       - uses: actions/checkout@v4
       - id: setup
         uses: ./.github/actions/setup-build
         with:
-          target: ${{ matrix.target }}
+          target: aarch64-apple-darwin
           refresh-only: ${{ matrix.mode == 'lookup' }}
-      - name: Check exact hit and app setup
-        shell: bash
-        run: |
-          test "${{ steps.setup.outputs.cache-hit }}" = true
-          if [[ "${{ matrix.mode }}" == lookup ]]; then
-            test ! -d node_modules
-            test ! -d src-tauri/target
-          else
-            test -d node_modules
-            test -d src-tauri/target
-            test -f src-tauri/resources/bundled_plugins/claude/plugin.json
-          fi
-  miss:
-    runs-on: windows-latest
-    steps:
-      - uses: actions/checkout@v4
-      - name: Change the lockfile input
-        shell: bash
-        run: echo '# changed' >> src-tauri/.cargo/config.toml
-      - id: setup
-        uses: ./.github/actions/setup-build
-        with:
-          refresh-only: "true"
-      - name: Validate build inputs on a partial hit
-        shell: bash
-        run: |
-          test "${{ steps.setup.outputs.cache-hit }}" = false
-          test -f src-tauri/resources/bundled_plugins/claude/plugin.json
-          bun run build
+      - if: steps.setup.outputs.cache-hit != 'true'
+        run: exit 1
