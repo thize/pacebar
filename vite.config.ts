@@ -17,11 +17,23 @@ export default defineConfig(async () => ({
   },
 
   test: {
-    environment: "jsdom",
-    // Each worker loads jsdom once; files stay isolated in VM contexts. ~3x faster than the default "forks".
+    // Files stay isolated in VM contexts. Only app tests need React and jsdom.
     pool: "vmForks",
-    setupFiles: ["./src/test/setup.ts"],
-    include: ["src/**/*.test.{ts,tsx}", "plugins/**/*.test.js"],
+    projects: [
+      {
+        extends: true,
+        test: {
+          name: "app",
+          include: ["src/**/*.test.{ts,tsx}"],
+          environment: "jsdom",
+          setupFiles: ["./src/test/setup.ts"],
+        },
+      },
+      {
+        extends: true,
+        test: { name: "plugins", include: ["plugins/**/*.test.js"], environment: "node" },
+      },
+    ],
     exclude: ["**/node_modules/**", "**/src-tauri/target/**"],
     clearMocks: true,
     mockReset: true,
