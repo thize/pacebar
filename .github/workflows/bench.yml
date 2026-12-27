@@ -1,48 +1,55 @@
-name: Desktop build timing
+name: Compare release cache refresh
 on:
   push:
     branches: [chore/ci-timings]
 permissions:
   contents: read
 jobs:
-  build:
+  refresh:
     strategy:
       fail-fast: false
       matrix:
+        os: [windows-latest, macos-26-intel]
+        mode: [full, lookup]
         include:
-          - { os: windows-latest, target: "" }
-          - { os: macos-26-intel, target: aarch64-apple-darwin }
-          - { os: macos-26-intel, target: x86_64-apple-darwin }
+          - os: macos-26-intel
+            target: aarch64-apple-darwin
+          - { os: macos-26-intel, target: x86_64-apple-darwin, mode: full }
+          - { os: macos-26-intel, target: x86_64-apple-darwin, mode: lookup }
     runs-on: ${{ matrix.os }}
-    env:
-      APPLE_SIGNING_IDENTITY: "-"
-      TARGET: ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
-    defaults:
-      run:
-        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: ./.github/actions/setup-build
-        id: setup
+      - id: setup
+        uses: ./.github/actions/setup-build
         with:
           target: ${{ matrix.target }}
-      - if: steps.setup.outputs.cache-hit != 'true'
-        run: exit 1
-      - name: Build the frontend
-        run: bun run build
-      - name: Current crate types
+          refresh-only: ${{ matrix.mode == 'lookup' }}
+      - name: Check exact hit and app setup
+        shell: bash
         run: |
-          time bun tauri build --no-bundle $TARGET --config '{"build":{"beforeBuildCommand":null}}'
-      - name: Desktop only
-        run: |
-          node -e "const fs=require('node:fs'), file='src-tauri/Cargo.toml'; fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(/^crate-type = .*$/m, 'crate-type = [\"rlib\"]'))"
-          cat src-tauri/Cargo.toml | head -17
-          time bun tauri build --no-bundle $TARGET --config '{"build":{"beforeBuildCommand":null}}'
-      - name: Package desktop
-        run: |
-          bun tauri bundle $TARGET --config '{"bundle":{"createUpdaterArtifacts":false}}'
-          if [[ "$RUNNER_OS" == "macOS" ]]; then
-            app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Pacebar.app"
-            file "$app/Contents/MacOS/openusage"
-            codesign -v --deep --strict "$app"
+          test "${{ steps.setup.outputs.cache-hit }}" = true
+          if [[ "${{ matrix.mode }}" == lookup ]]; then
+            test ! -d node_modules
+            test ! -d src-tauri/target
+          else
+            test -d node_modules
+            test -d src-tauri/target
+            test -f src-tauri/resources/bundled_plugins/claude/plugin.json
           fi
+  miss:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Change the lockfile input
+        shell: bash
+        run: echo '# changed' >> src-tauri/.cargo/config.toml
+      - id: setup
+        uses: ./.github/actions/setup-build
+        with:
+          refresh-only: "true"
+      - name: Validate build inputs on a partial hit
+        shell: bash
+        run: |
+          test "${{ steps.setup.outputs.cache-hit }}" = false
+          test -f src-tauri/resources/bundled_plugins/claude/plugin.json
+          bun run build
