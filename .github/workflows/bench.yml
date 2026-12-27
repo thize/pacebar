@@ -1,62 +1,28 @@
-name: Compare parallel app shards
+name: Measure the app compile discarded by the cache
 on:
   push:
     branches: [chore/ci-timings]
 permissions:
   contents: read
 jobs:
-  tests:
+  warm:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3]
-    runs-on: ubuntu-latest
+        include:
+          - { os: windows-latest, target: "" }
+          - { os: macos-26-intel, target: aarch64-apple-darwin }
+          - { os: macos-26-intel, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
+      - id: setup
+        uses: ./.github/actions/setup-build
         with:
-          bun-version: latest
-      - run: bun install
-      - name: Compare on one runner per shard
-        env:
-          SHARD: ${{ matrix.shard }}
-        run: |
-          cp vite.config.ts projects.config.ts
-          for i in 1 2 3 4 5; do
-            for mode in baseline app threads; do
-              case $mode in
-                baseline) cp baseline.config.ts vite.config.ts; args=();;
-                app) cp projects.config.ts vite.config.ts; args=(--project=app);;
-                threads) args=(--project=app --pool=vmThreads);;
-              esac
-              start=$(date +%s%3N)
-              bun run test "${args[@]}" --shard="$SHARD/3" > "$RUNNER_TEMP/test.log" 2>&1 || { tail -80 "$RUNNER_TEMP/test.log"; exit 1; }
-              echo "SAMPLE $mode $SHARD $(($(date +%s%3N) - start))"
-              grep -E 'Test Files|Tests |Duration ' "$RUNNER_TEMP/test.log"
-            done
-          done
-  plugins:
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-      - uses: oven-sh/setup-bun@v2
-        with:
-          bun-version: latest
-      - run: bun install
-      - name: Compare plugin tests
-        run: |
-          cp vite.config.ts projects.config.ts
-          for i in 1 2 3 4 5; do
-            for mode in baseline node threads single; do
-              case $mode in
-                baseline) cp baseline.config.ts vite.config.ts; args=(plugins/);;
-                node) cp projects.config.ts vite.config.ts; args=(--project=plugins);;
-                threads) args=(--project=plugins --pool=vmThreads);;
-                single) args=(--project=plugins --maxWorkers=1);;
-              esac
-              start=$(date +%s%3N)
-              bun run test "${args[@]}" > "$RUNNER_TEMP/test.log" 2>&1 || { tail -80 "$RUNNER_TEMP/test.log"; exit 1; }
-              echo "SAMPLE $mode plugin $(($(date +%s%3N) - start))"
-              grep -E 'Test Files|Tests |Duration ' "$RUNNER_TEMP/test.log"
-            done
-          done
+          target: ${{ matrix.target }}
+      - if: steps.setup.outputs.cache-hit != 'true'
+        run: exit 1
+      - name: Warm with only the application unoptimized
+        run: >-
+          bun tauri build --no-bundle ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+          -- --config profile.release.package.openusage.opt-level=0

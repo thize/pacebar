@@ -5,9 +5,6 @@ inputs:
   target:
     description: Rust target passed to the build, empty for the runner's own
     default: ""
-  refresh-only:
-    description: On a scheduled cache hit, skip downloading the cache and preparing the app
-    default: "false"
 
 runs:
   using: composite
@@ -26,19 +23,16 @@ runs:
         workspaces: "./src-tauri -> target"
         shared-key: release-${{ inputs.target }}
         save-if: ${{ github.ref == 'refs/heads/main' }}
-        lookup-only: ${{ inputs.refresh-only }}
 
     - uses: oven-sh/setup-bun@v2
-      if: inputs.refresh-only != 'true' || steps.cache.outputs.cache-hit != 'true'
       with:
         bun-version: latest
 
-    - name: Install dependencies and bundle plugins
-      if: inputs.refresh-only != 'true' || steps.cache.outputs.cache-hit != 'true'
+    - run: bun install
       shell: bash
-      run: |
-        bun install
-        bun run bundle:plugins
+
+    - run: bun run bundle:plugins
+      shell: bash
 
 outputs:
   cache-hit:
