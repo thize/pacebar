@@ -1,0 +1,30 @@
+name: Release setup timing
+on:
+  push:
+    branches: [chore/ci-timings]
+permissions:
+  contents: read
+jobs:
+  lookup:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { os: windows-latest, target: "" }
+          - { os: macos-26-intel, target: aarch64-apple-darwin }
+          - { os: macos-26-intel, target: x86_64-apple-darwin }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@1.100.1
+        with:
+          targets: ${{ matrix.target }}
+      - id: cache
+        uses: swatinem/rust-cache@v2
+        with:
+          workspaces: "./src-tauri -> target"
+          shared-key: release-${{ matrix.target }}
+          save-if: false
+          lookup-only: true
+      - if: steps.cache.outputs.cache-hit != 'true'
+        run: exit 1
