@@ -28,9 +28,9 @@ jobs:
         include:
           - platform: windows-latest
             target: ""
-          - platform: macos-latest
+          - platform: macos-26-intel
             target: aarch64-apple-darwin
-          - platform: macos-latest
+          - platform: macos-26-intel
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.platform }}
     steps:
