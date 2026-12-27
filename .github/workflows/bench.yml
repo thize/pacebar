@@ -1,11 +1,11 @@
-name: Release setup timing
+name: Desktop build timing
 on:
   push:
     branches: [chore/ci-timings]
 permissions:
   contents: read
 jobs:
-  lookup:
+  build:
     strategy:
       fail-fast: false
       matrix:
@@ -14,17 +14,35 @@ jobs:
           - { os: macos-26-intel, target: aarch64-apple-darwin }
           - { os: macos-26-intel, target: x86_64-apple-darwin }
     runs-on: ${{ matrix.os }}
+    env:
+      APPLE_SIGNING_IDENTITY: "-"
+      TARGET: ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v4
-      - uses: dtolnay/rust-toolchain@1.100.1
+      - uses: ./.github/actions/setup-build
+        id: setup
         with:
-          targets: ${{ matrix.target }}
-      - id: cache
-        uses: swatinem/rust-cache@v2
-        with:
-          workspaces: "./src-tauri -> target"
-          shared-key: release-${{ matrix.target }}
-          save-if: false
-          lookup-only: true
-      - if: steps.cache.outputs.cache-hit != 'true'
+          target: ${{ matrix.target }}
+      - if: steps.setup.outputs.cache-hit != 'true'
         run: exit 1
+      - name: Build the frontend
+        run: bun run build
+      - name: Current crate types
+        run: |
+          time bun tauri build --no-bundle $TARGET --config '{"build":{"beforeBuildCommand":null}}'
+      - name: Desktop only
+        run: |
+          node -e "const fs=require('node:fs'), file='src-tauri/Cargo.toml'; fs.writeFileSync(file,fs.readFileSync(file,'utf8').replace(/^crate-type = .*$/m, 'crate-type = [\"rlib\"]'))"
+          cat src-tauri/Cargo.toml | head -17
+          time bun tauri build --no-bundle $TARGET --config '{"build":{"beforeBuildCommand":null}}'
+      - name: Package desktop
+        run: |
+          bun tauri bundle $TARGET --config '{"bundle":{"createUpdaterArtifacts":false}}'
+          if [[ "$RUNNER_OS" == "macOS" ]]; then
+            app="src-tauri/target/${{ matrix.target }}/release/bundle/macos/Pacebar.app"
+            file "$app/Contents/MacOS/openusage"
+            codesign -v --deep --strict "$app"
+          fi
