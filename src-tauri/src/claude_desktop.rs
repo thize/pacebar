@@ -119,8 +119,7 @@ fn app_path() -> Result<PathBuf, String> {
     Ok(path)
 }
 
-/// macOS: `open -n` starts a new process each time; Claude hands off to the window already
-/// using that data folder. Windows: the execution alias.
+/// macOS: use `open -n` only for a profile that isn't running. Windows: the execution alias.
 fn launcher() -> Result<Command, String> {
     if IS_MAC {
         let mut command = Command::new("/usr/bin/open");
@@ -166,7 +165,15 @@ pub fn open_claude_desktop(account_id: String) -> Result<(), String> {
     let root = profiles_root()?;
     let main_uuid = main_dir().and_then(|dir| signed_in_uuid(&dir));
     let target = pick(&uuid, main_uuid.as_deref(), &extra_dirs(&root), root.join(&account_id));
-    if let Target::Folder(dir) = &target {
+    let dir = match &target {
+        Target::Main => None,
+        Target::Folder(dir) => Some(dir.as_path()),
+    };
+    #[cfg(target_os = "macos")]
+    if crate::taskbar::activate_running_claude(dir)? {
+        return Ok(());
+    }
+    if let Some(dir) = dir {
         std::fs::create_dir_all(dir)
             .map_err(|error| format!("Cannot create {}: {error}", dir.display()))?;
         command.args(data_dir_args(dir, IS_MAC));
