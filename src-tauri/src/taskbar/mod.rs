@@ -18,6 +18,8 @@ mod dock;
 #[cfg(target_os = "macos")]
 mod dock_owners;
 #[cfg(target_os = "macos")]
+pub(crate) use dock_owners::activate_running_claude;
+#[cfg(target_os = "macos")]
 mod mac;
 
 /// One labeled value, e.g. label "Session", value "42/55%", tone "ahead".
