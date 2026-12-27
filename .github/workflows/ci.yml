@@ -2,14 +2,19 @@ name: CI
 
 on:
   pull_request:
-    branches: [main]
+    branches: [main, develop]
 
 permissions:
   contents: read
 
+# A new push to the same pull request replaces the run in progress.
+concurrency:
+  group: ci-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
 jobs:
-  check:
-    name: Lint, Type-check, Build, Test
+  build:
+    name: Type-check and build
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -20,8 +25,21 @@ jobs:
 
       - run: bun install
 
-      - name: Type-check and build
-        run: bun run build
+      - run: bun run build
 
-      - name: Run tests
-        run: bun run test
+  test:
+    name: Tests ${{ matrix.shard }}/3
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        shard: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: oven-sh/setup-bun@v2
+        with:
+          bun-version: latest
+
+      - run: bun install
+
+      - run: bun run test --shard=${{ matrix.shard }}/3
