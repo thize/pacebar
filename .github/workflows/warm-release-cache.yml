@@ -1,7 +1,7 @@
 name: Warm release cache
 
 # Compiles the Rust dependencies on main, so a release only compiles the app itself.
-# When the cache is already complete it only reads it, which keeps GitHub from deleting it (7 days without use).
+# A scheduled lookup refreshes GitHub's 7-day expiry without unpacking the cache.
 on:
   push:
     branches: [main]
@@ -40,6 +40,8 @@ jobs:
         uses: ./.github/actions/setup-build
         with:
           target: ${{ matrix.target }}
+          # Pushes and manual runs still restore partial matches when dependencies change.
+          refresh-only: ${{ github.event_name == 'schedule' }}
 
       # Same command as the release (Tauri sets the features and the minimum macOS version), without the installers.
       - name: Compile
