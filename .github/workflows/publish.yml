@@ -17,9 +17,10 @@ jobs:
         include:
           - platform: windows-latest
             target: ""
-          - platform: macos-latest
+          # Intel Macs build both targets: GitHub often has no Apple Silicon runner free, and cancels the job after 15 min.
+          - platform: macos-26-intel
             target: aarch64-apple-darwin
-          - platform: macos-latest
+          - platform: macos-26-intel
             target: x86_64-apple-darwin
     runs-on: ${{ matrix.platform }}
     # The checks below are bash scripts; Windows runners default to PowerShell.
@@ -81,7 +82,7 @@ jobs:
           fi
 
       - name: Import Apple Developer Certificate
-        if: matrix.platform == 'macos-latest' && env.HAS_APPLE_CERT == 'true'
+        if: runner.os == 'macOS' && env.HAS_APPLE_CERT == 'true'
         env:
           APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
           APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
