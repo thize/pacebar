@@ -18,6 +18,8 @@ export default defineConfig(async () => ({
 
   test: {
     environment: "jsdom",
+    // Each worker loads jsdom once; files stay isolated in VM contexts. ~3x faster than the default "forks".
+    pool: "vmForks",
     setupFiles: ["./src/test/setup.ts"],
     include: ["src/**/*.test.{ts,tsx}", "plugins/**/*.test.js"],
     exclude: ["**/node_modules/**", "**/src-tauri/target/**"],

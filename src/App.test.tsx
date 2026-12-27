@@ -784,6 +784,8 @@ describe("App", () => {
       iconUrl: "icon-b",
       lines: [{ type: "text", label: "Now", value: "OK" }],
     })
+    // The menu reads the rendered state: "Reload" stays disabled until the result is on screen.
+    await waitFor(() => expect(screen.getAllByRole("button", { name: "Retry" })).toHaveLength(1))
     state.startBatchMock.mockClear()
     const reloadAction = await triggerPluginContextAction("Beta", "b", "reload")
     const reloadConfig = menuState.iconMenuItemConfigs.find((item) => item.id === "ctx-reload-b")
