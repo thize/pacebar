@@ -39,6 +39,11 @@ The `Publish` workflow (`.github/workflows/publish.yml`) builds Windows, Mac App
 GitHub release and uploads `latest.json` plus the `.sig` files. Installed apps find it at
 `https://github.com/thize/pacebar/releases/latest/download/latest.json`.
 
+The Rust dependencies come precompiled from a cache that `.github/workflows/warm-release-cache.yml` fills on `main`, so a
+release only compiles the app. If dependencies changed, push `main` and let that workflow finish before pushing the tag:
+the release works either way, it is just slower without the cache. The Rust version is pinned in
+`.github/actions/setup-build/action.yml`; bump it there.
+
 The tag, `package.json`, `tauri.conf.json` and `Cargo.toml` versions must match, or the workflow fails.
 
 ## First install

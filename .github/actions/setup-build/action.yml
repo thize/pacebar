@@ -1,0 +1,40 @@
+name: Set up the app build
+description: Rust, the shared Rust cache, Bun, dependencies and bundled plugins
+
+inputs:
+  target:
+    description: Rust target passed to the build, empty for the runner's own
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    # Pinned: the cache key includes the Rust version, so "stable" would throw the cache away on every Rust release.
+    # When bumping it, the push to main fills the cache again.
+    - uses: dtolnay/rust-toolchain@1.100.1
+      with:
+        targets: ${{ inputs.target }}
+
+    # A tag can only read caches saved on main, so only main saves (warm-release-cache.yml).
+    # The key has the target: the two Mac builds share the same OS and would overwrite each other.
+    - id: cache
+      uses: swatinem/rust-cache@v2
+      with:
+        workspaces: "./src-tauri -> target"
+        shared-key: release-${{ inputs.target }}
+        save-if: ${{ github.ref == 'refs/heads/main' }}
+
+    - uses: oven-sh/setup-bun@v2
+      with:
+        bun-version: latest
+
+    - run: bun install
+      shell: bash
+
+    - run: bun run bundle:plugins
+      shell: bash
+
+outputs:
+  cache-hit:
+    description: "'true' when every dependency is already compiled in the cache"
+    value: ${{ steps.cache.outputs.cache-hit }}

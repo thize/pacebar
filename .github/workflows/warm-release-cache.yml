@@ -1,0 +1,47 @@
+name: Warm release cache
+
+# Compiles the Rust dependencies on main, so a release only compiles the app itself.
+# When the cache is already complete it only reads it, which keeps GitHub from deleting it (7 days without use).
+on:
+  push:
+    branches: [main]
+    paths:
+      - "src-tauri/Cargo.lock"
+      - "src-tauri/Cargo.toml"
+      - "src-tauri/.cargo/config.toml"
+      - ".github/actions/setup-build/**"
+      - ".github/workflows/warm-release-cache.yml"
+  schedule:
+    - cron: "40 5 */3 * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  warm:
+    name: Warm (${{ matrix.platform }}, ${{ matrix.target || 'native' }})
+    if: github.ref == 'refs/heads/main'
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - platform: windows-latest
+            target: ""
+          - platform: macos-latest
+            target: aarch64-apple-darwin
+          - platform: macos-latest
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.platform }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - id: setup
+        uses: ./.github/actions/setup-build
+        with:
+          target: ${{ matrix.target }}
+
+      # Same command as the release (Tauri sets the features and the minimum macOS version), without the installers.
+      - name: Compile
+        if: steps.setup.outputs.cache-hit != 'true'
+        run: bun tauri build --no-bundle ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
