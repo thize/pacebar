@@ -2,6 +2,7 @@ import { useCallback, useLayoutEffect, useRef } from "react"
 import { listen, type UnlistenFn } from "@tauri-apps/api/event"
 import { invoke } from "@tauri-apps/api/core"
 import type { PluginOutput } from "@/lib/plugin-types"
+import { PROBE_BATCH_TIMEOUT_MS } from "@/lib/refresh-policy"
 
 type ProbeResult = {
   batchId: string
@@ -19,66 +20,64 @@ type ProbeBatchStarted = {
 
 type UseProbeEventsOptions = {
   onResult: (output: PluginOutput) => void
-  onBatchComplete: () => void
+  onBatchComplete: (missingIds: string[]) => void
 }
 
-export function useProbeEvents({ onResult, onBatchComplete }: UseProbeEventsOptions) {
-  const activeBatchIds = useRef<Set<string>>(new Set())
-  const unlisteners = useRef<UnlistenFn[]>([])
+type ActiveBatch = {
+  pending: Set<string> | undefined
+  timer: ReturnType<typeof setTimeout>
+}
+
+export function useProbeEvents(options: UseProbeEventsOptions) {
+  const batches = useRef(new Map<string, ActiveBatch>())
+  const handlers = useRef(options)
   const listenersReadyRef = useRef<Promise<void> | null>(null)
-  const listenersReadyResolveRef = useRef<(() => void) | null>(null)
+
+  useLayoutEffect(() => {
+    handlers.current = options
+  }, [options])
+
+  const finishBatch = useCallback((batchId: string) => {
+    const batch = batches.current.get(batchId)
+    if (!batch) return
+    clearTimeout(batch.timer)
+    batches.current.delete(batchId)
+    handlers.current.onBatchComplete(Array.from(batch.pending ?? []))
+  }, [])
 
   useLayoutEffect(() => {
     let cancelled = false
-
-    // Create the promise that will resolve when listeners are ready
-    listenersReadyRef.current = new Promise<void>((resolve) => {
-      listenersReadyResolveRef.current = resolve
-    })
-
-    const setup = async () => {
-      const resultUnlisten = await listen<ProbeResult>("probe:result", (event) => {
-        if (activeBatchIds.current.has(event.payload.batchId)) {
-          onResult(event.payload.output)
-        }
-      })
-
-      if (cancelled) {
-        resultUnlisten()
-        return
-      }
-
-      const completeUnlisten = await listen<ProbeBatchComplete>(
-        "probe:batch-complete",
-        (event) => {
-          if (activeBatchIds.current.delete(event.payload.batchId)) {
-            onBatchComplete()
-          }
-        }
-      )
-
-      if (cancelled) {
-        resultUnlisten()
-        completeUnlisten()
-        return
-      }
-
-      unlisteners.current.push(resultUnlisten, completeUnlisten)
-
-      // Signal that listeners are ready
-      listenersReadyResolveRef.current?.()
+    const unlisteners: UnlistenFn[] = []
+    const register = (unlisten: UnlistenFn) => {
+      if (cancelled) unlisten()
+      else unlisteners.push(unlisten)
     }
 
-    void setup()
+    const setup = async () => {
+      register(await listen<ProbeResult>("probe:result", (event) => {
+        const { batchId, output } = event.payload
+        const batch = batches.current.get(batchId)
+        if (!batch) return
+        if (batch.pending && !batch.pending.delete(output.providerId)) return
+        handlers.current.onResult(output)
+      }))
+      if (cancelled) return
+      register(await listen<ProbeBatchComplete>(
+        "probe:batch-complete",
+        (event) => finishBatch(event.payload.batchId)
+      ))
+    }
+
+    listenersReadyRef.current = setup()
 
     return () => {
       cancelled = true
-      unlisteners.current.forEach((unlisten) => unlisten())
-      unlisteners.current = []
+      unlisteners.forEach((unlisten) => unlisten())
+      for (const batch of batches.current.values()) clearTimeout(batch.timer)
+      batches.current.clear()
       listenersReadyRef.current = null
-      listenersReadyResolveRef.current = null
     }
-  }, [onBatchComplete, onResult])
+  }, [finishBatch])
 
   const startBatch = useCallback(async (pluginIds?: string[]) => {
     // Wait for listeners to be ready before starting the batch
@@ -91,7 +90,12 @@ export function useProbeEvents({ onResult, onBatchComplete }: UseProbeEventsOpti
         ? crypto.randomUUID()
         : `batch-${Date.now()}-${Math.random().toString(16).slice(2)}`
 
-    activeBatchIds.current.add(batchId)
+    // Account changes can start a newer probe before an old batch has finished.
+    for (const batch of batches.current.values()) {
+      for (const id of pluginIds ?? []) batch.pending?.delete(id)
+    }
+    const timer = setTimeout(() => finishBatch(batchId), PROBE_BATCH_TIMEOUT_MS)
+    batches.current.set(batchId, { pending: pluginIds && new Set(pluginIds), timer })
     const args = pluginIds
       ? { batchId, pluginIds }
       : { batchId }
@@ -99,10 +103,11 @@ export function useProbeEvents({ onResult, onBatchComplete }: UseProbeEventsOpti
       const result = await invoke<ProbeBatchStarted>("start_probe_batch", args)
       return result.pluginIds
     } catch (error) {
-      activeBatchIds.current.delete(batchId)
+      clearTimeout(timer)
+      if (!batches.current.delete(batchId)) return
       throw error
     }
-  }, [])
+  }, [finishBatch])
 
   return { startBatch }
 }

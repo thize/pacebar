@@ -8,6 +8,9 @@ import type { PluginFailure } from "@/lib/plugin-types"
 /** Fixed gap between automatic refresh passes, and how long a successful read counts as fresh. */
 export const REFRESH_INTERVAL_MS = 5 * 60_000
 
+/** Leave room for the native 30-second probe deadline and delivery of the results. */
+export const PROBE_BATCH_TIMEOUT_MS = 60_000
+
 export const FAILURE_BACKOFF_BASE_MS = REFRESH_INTERVAL_MS
 export const FAILURE_BACKOFF_CAP_MS = 60 * 60_000
 

@@ -30,11 +30,13 @@ export function useProbe({
     restoreBackoffs,
   } = useProbeState({ onProbeResult, persistBackoffs: true })
 
-  const handleBatchComplete = useCallback(() => {}, [])
-
   const { startBatch } = useProbeEvents({
     onResult: handleProbeResult,
-    onBatchComplete: handleBatchComplete,
+    onBatchComplete: (missingIds = []) => {
+      if (missingIds.length === 0) return
+      for (const id of missingIds) manualRefreshIdsRef.current.delete(id)
+      setErrorForPlugins(missingIds, "No usage data received. Try again.")
+    },
   })
 
   const { autoUpdateNextAt } = useProbeAutoUpdate({

@@ -5,7 +5,7 @@ const state = vi.hoisted(() => ({
   invokeMock: vi.fn(),
   loadRefreshBackoffsMock: vi.fn(),
   saveRefreshBackoffsMock: vi.fn(),
-  startBatchMock: vi.fn(),
+  listeners: new Map<string, (event: { payload: unknown }) => void>(),
 }))
 
 vi.mock("@tauri-apps/api/core", () => ({
@@ -18,8 +18,11 @@ vi.mock("@/lib/refresh-backoff-store", () => ({
   saveRefreshBackoffs: state.saveRefreshBackoffsMock,
 }))
 
-vi.mock("@/hooks/use-probe-events", () => ({
-  useProbeEvents: () => ({ startBatch: state.startBatchMock }),
+vi.mock("@tauri-apps/api/event", () => ({
+  listen: async (name: string, handler: (event: { payload: unknown }) => void) => {
+    state.listeners.set(name, handler)
+    return () => state.listeners.delete(name)
+  },
 }))
 
 vi.mock("@/lib/settings", () => ({
@@ -40,14 +43,14 @@ const cached = (providerId: string, fetchedAt?: number) => ({
   ...(fetchedAt === undefined ? {} : { fetchedAt }),
 })
 
-describe("useProbe launch", () => {
+describe("useProbe", () => {
   beforeEach(() => {
     vi.useFakeTimers()
     vi.setSystemTime(NOW)
     state.invokeMock.mockReset()
     state.loadRefreshBackoffsMock.mockReset().mockResolvedValue({})
     state.saveRefreshBackoffsMock.mockReset().mockResolvedValue(undefined)
-    state.startBatchMock.mockReset().mockResolvedValue(undefined)
+    state.listeners.clear()
   })
 
   afterEach(() => {
@@ -59,6 +62,47 @@ describe("useProbe launch", () => {
       useProbe({ pluginSettings: { order: ["claude", "codex", "cursor"], disabled: [] } })
     )
   }
+
+  it("releases only unanswered accounts when a batch ends and lets them retry manually", async () => {
+    state.invokeMock.mockResolvedValueOnce([cached("codex", NOW - 10 * MIN)])
+      .mockImplementation(async (_, args) => args)
+    const { result } = setup()
+    await act(async () => {
+      await result.current.hydrateProbeState()
+      result.current.handleRefreshAll()
+    })
+    const { batchId } = state.invokeMock.mock.calls[1][1]
+    act(() => {
+      state.listeners.get("probe:result")!({ payload: { batchId, output: cached("claude") } })
+      state.listeners.get("probe:batch-complete")!({ payload: { batchId } })
+    })
+
+    expect(result.current.pluginStates.claude).toMatchObject({ loading: false, error: null, lastUpdatedAt: NOW })
+    expect(result.current.pluginStates.codex).toMatchObject({
+      loading: false, error: expect.any(String), lastUpdatedAt: NOW - 10 * MIN,
+      data: { lines: [{ value: "1" }] },
+    })
+    await act(async () => result.current.handleRetryPlugin("codex"))
+    expect(state.invokeMock).toHaveBeenLastCalledWith("start_probe_batch", expect.objectContaining({ pluginIds: ["codex"] }))
+  })
+
+  it("retries automatically even when the command never replies and ignores late results", async () => {
+    state.invokeMock.mockImplementationOnce(() => new Promise(() => {}))
+      .mockImplementation(async (_, args) => args)
+    const { result } = setup()
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * MIN) })
+    const { batchId } = state.invokeMock.mock.calls[0][1]
+    expect(result.current.pluginStates.codex.loading).toBe(true)
+    await act(async () => { await vi.advanceTimersByTimeAsync(MIN) })
+    expect(result.current.pluginStates.codex.loading).toBe(false)
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * MIN) })
+    expect(state.invokeMock).toHaveBeenCalledTimes(2)
+    act(() => {
+      state.listeners.get("probe:result")!({ payload: { batchId, output: cached("codex") } })
+    })
+    expect(result.current.pluginStates.codex).toMatchObject({ loading: true, data: null })
+  })
 
   it("hydrates cached data and last-success times, then probes only stale or never-fetched providers", async () => {
     state.invokeMock.mockImplementation(async (command: string) => {

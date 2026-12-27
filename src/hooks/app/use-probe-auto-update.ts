@@ -2,15 +2,15 @@ import { useEffect, useRef, useState } from "react"
 import type { MutableRefObject } from "react"
 import { getEnabledPluginIds, type PluginSettings } from "@/lib/settings"
 import {
+  PROBE_BATCH_TIMEOUT_MS,
   REFRESH_INTERVAL_MS,
   selectProvidersToProbe,
   type RefreshBackoff,
 } from "@/lib/refresh-policy"
 import type { PluginState } from "@/hooks/app/types"
 
-/** How often a running pass is checked for completion, and how long it may take before the wait is dropped. */
+/** How often a running pass is checked for completion. */
 const SETTLE_POLL_MS = 250
-const SETTLE_TIMEOUT_MS = 60_000
 /** Longest single wait for the next pass, so a pass that came due while the computer slept runs soon after it wakes. */
 const DUE_CHECK_MS = 30_000
 
@@ -61,7 +61,7 @@ export function useProbeAutoUpdate({
     const isLoading = (id: string) => Boolean(pluginStatesRef.current[id]?.loading)
 
     const waitForSettle = async (ids: string[]) => {
-      const giveUpAt = Date.now() + SETTLE_TIMEOUT_MS
+      const giveUpAt = Date.now() + PROBE_BATCH_TIMEOUT_MS
       while (!cancelled && Date.now() < giveUpAt && ids.some(isLoading)) {
         await new Promise<void>((resolve) => {
           timer = setTimeout(resolve, SETTLE_POLL_MS)
@@ -97,12 +97,11 @@ export function useProbeAutoUpdate({
       })
       if (due.length > 0) {
         setLoadingForPlugins(due)
-        try {
-          await startBatch(due)
-        } catch (error) {
+        // The result events settle the pass even if the command reply never arrives.
+        void startBatch(due).catch((error) => {
           console.error("Failed to start auto-update batch:", error)
           setErrorForPlugins(due, "Failed to start probe")
-        }
+        })
         // Shown while the pass runs; corrected once it finishes.
         setAutoUpdateNextAt(Date.now() + REFRESH_INTERVAL_MS)
         await waitForSettle(due)
