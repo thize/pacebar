@@ -43,7 +43,10 @@ jobs:
           # Pushes and manual runs still restore partial matches when dependencies change.
           refresh-only: ${{ github.event_name == 'schedule' }}
 
-      # Same command as the release (Tauri sets the features and the minimum macOS version), without the installers.
-      - name: Compile
+      # Let Tauri set the same features and minimum macOS version as the release.
+      # rust-cache discards the app. Only its dependencies need release optimization.
+      - name: Compile release dependencies
         if: steps.setup.outputs.cache-hit != 'true'
-        run: bun tauri build --no-bundle ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+        run: >-
+          bun tauri build --no-bundle ${{ matrix.target && format('--target {0}', matrix.target) || '' }}
+          -- --config profile.release.package.openusage.opt-level=0
