@@ -23,7 +23,7 @@ concurrency:
 
 jobs:
   build:
-    name: Type-check and build
+    name: Type-check, build and test plugins
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -36,8 +36,11 @@ jobs:
 
       - run: bun run build
 
+      # Use the shorter build job so the app shards only start jsdom workers.
+      - run: bun run test --project=plugins
+
   test:
-    name: Tests ${{ matrix.shard }}/3
+    name: App tests ${{ matrix.shard }}/3
     runs-on: ubuntu-latest
     strategy:
       matrix:
@@ -51,4 +54,4 @@ jobs:
 
       - run: bun install
 
-      - run: bun run test --shard=${{ matrix.shard }}/3
+      - run: bun run test --project=app --shard=${{ matrix.shard }}/3
