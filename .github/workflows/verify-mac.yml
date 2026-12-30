@@ -1,0 +1,115 @@
+name: Verify Pacebar 2.0.5 for macOS
+on:
+  push:
+    branches: [ci-release/v2.0.5-mac-refresh]
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          # Intel Macs build both targets: GitHub often has no Apple Silicon runner free, and cancels the job after 15 min.
+          - platform: macos-26-intel
+            target: aarch64-apple-darwin
+          - platform: macos-26-intel
+            target: x86_64-apple-darwin
+    runs-on: ${{ matrix.platform }}
+    # The checks below are bash scripts; Windows runners default to PowerShell.
+    defaults:
+      run:
+        shell: bash
+    env:
+      RELEASE_TAG: v2.0.5
+      # Apple secrets are optional: without a certificate the Mac builds are ad-hoc signed (fine for personal use;
+      # the in-app updater only needs TAURI_SIGNING_PRIVATE_KEY).
+      HAS_APPLE_CERT: ${{ secrets.APPLE_CERTIFICATE != '' }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ab8734b9a6214ca5555625aa8f7aaf2282838880
+
+      - uses: ./.github/actions/setup-build
+        with:
+          target: ${{ matrix.target }}
+
+      - name: Verify bundled plugins
+        run: |
+          COUNT=$(find src-tauri/resources/bundled_plugins -maxdepth 2 -name plugin.json | wc -l | tr -d ' ')
+          if [[ "$COUNT" -lt 1 ]]; then
+            echo "No bundled plugins found under src-tauri/resources/bundled_plugins."
+            exit 1
+          fi
+
+      - name: Validate release tag
+        run: |
+          if [[ -z "$RELEASE_TAG" ]]; then
+            echo "Missing RELEASE_TAG (push a v* tag)."
+            exit 1
+          fi
+          if [[ ! "$RELEASE_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "Invalid RELEASE_TAG: $RELEASE_TAG (expected vMAJOR.MINOR.PATCH)"
+            exit 1
+          fi
+
+      - name: Validate app version matches tag
+        run: |
+          TAG_VERSION="${RELEASE_TAG#v}"
+
+          TAURI_CONF_VERSION=$(node -p 'require("./src-tauri/tauri.conf.json").version')
+          CARGO_VERSION=$(awk -F'"' '/^version =/ { print $2; exit }' ./src-tauri/Cargo.toml)
+          PKG_VERSION=$(node -p 'require("./package.json").version')
+
+          if [[ "$TAURI_CONF_VERSION" != "$TAG_VERSION" ]]; then
+            echo "src-tauri/tauri.conf.json version ($TAURI_CONF_VERSION) != tag version ($TAG_VERSION)"
+            exit 1
+          fi
+          if [[ "$CARGO_VERSION" != "$TAG_VERSION" ]]; then
+            echo "src-tauri/Cargo.toml version ($CARGO_VERSION) != tag version ($TAG_VERSION)"
+            exit 1
+          fi
+          if [[ "$PKG_VERSION" != "$TAG_VERSION" ]]; then
+            echo "package.json version ($PKG_VERSION) != tag version ($TAG_VERSION)"
+            exit 1
+          fi
+
+      - name: Import Apple Developer Certificate
+        if: runner.os == 'macOS' && env.HAS_APPLE_CERT == 'true'
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          KEYCHAIN_PASSWORD: ${{ secrets.KEYCHAIN_PASSWORD }}
+        run: |
+          echo "$APPLE_CERTIFICATE" | base64 --decode > certificate.p12
+          security create-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security default-keychain -s build.keychain
+          security unlock-keychain -p "$KEYCHAIN_PASSWORD" build.keychain
+          security set-keychain-settings -t 3600 -u build.keychain
+          security import certificate.p12 -k build.keychain -P "$APPLE_CERTIFICATE_PASSWORD" -T /usr/bin/codesign
+          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$KEYCHAIN_PASSWORD" build.keychain
+          rm certificate.p12
+
+
+      - name: Build and sign
+        env:
+          TAURI_SIGNING_PRIVATE_KEY: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY }}
+          TAURI_SIGNING_PRIVATE_KEY_PASSWORD: ${{ secrets.TAURI_SIGNING_PRIVATE_KEY_PASSWORD }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY || '-' }}
+        run: bun tauri build --target ${{ matrix.target }}
+
+      - name: Check app and stage installers
+        run: |
+          cd src-tauri/target/${{ matrix.target }}/release/bundle
+          codesign --verify --deep --strict macos/Pacebar.app
+          codesign -dv macos/Pacebar.app
+          mkdir -p "$RUNNER_TEMP/artifacts"
+          cp dmg/*.dmg macos/*.app.tar.gz macos/*.app.tar.gz.sig "$RUNNER_TEMP/artifacts/"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.target }}
+          path: ${{ runner.temp }}/artifacts
+          if-no-files-found: error
+          retention-days: 3
