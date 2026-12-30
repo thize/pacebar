@@ -31,7 +31,7 @@ type ActiveBatch = {
 export function useProbeEvents(options: UseProbeEventsOptions) {
   const batches = useRef(new Map<string, ActiveBatch>())
   const handlers = useRef(options)
-  const listenersReadyRef = useRef<Promise<void> | null>(null)
+  const listeners = useRef<{ ready: Promise<void>; dispose: () => void } | null>(null)
 
   useLayoutEffect(() => {
     handlers.current = options
@@ -45,7 +45,8 @@ export function useProbeEvents(options: UseProbeEventsOptions) {
     handlers.current.onBatchComplete(Array.from(batch.pending ?? []))
   }, [])
 
-  useLayoutEffect(() => {
+  const connect = useCallback(() => {
+    if (listeners.current) return listeners.current.ready
     let cancelled = false
     const unlisteners: UnlistenFn[] = []
     const register = (unlisten: UnlistenFn) => {
@@ -68,22 +69,40 @@ export function useProbeEvents(options: UseProbeEventsOptions) {
       ))
     }
 
-    listenersReadyRef.current = setup()
-
-    return () => {
+    // Registration is itself IPC. A lost reply here used to block every future batch.
+    let timer: ReturnType<typeof setTimeout>
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Probe listener setup timed out")), 10_000)
+    })
+    const dispose = () => {
       cancelled = true
+      clearTimeout(timer)
       unlisteners.forEach((unlisten) => unlisten())
+    }
+    const ready = Promise.race([setup(), timeout]).finally(() => clearTimeout(timer))
+    listeners.current = { ready, dispose }
+    void ready.catch((error) => {
+      if (cancelled) return
+      console.error("Failed to register probe listeners:", error)
+      dispose()
+      listeners.current = null
+    })
+    return ready
+  }, [finishBatch])
+
+  useLayoutEffect(() => {
+    void connect()
+    return () => {
+      listeners.current?.dispose()
+      listeners.current = null
       for (const batch of batches.current.values()) clearTimeout(batch.timer)
       batches.current.clear()
-      listenersReadyRef.current = null
     }
-  }, [finishBatch])
+  }, [connect])
 
   const startBatch = useCallback(async (pluginIds?: string[]) => {
     // Wait for listeners to be ready before starting the batch
-    if (listenersReadyRef.current) {
-      await listenersReadyRef.current
-    }
+    await connect()
 
     const batchId =
       typeof crypto !== "undefined" && "randomUUID" in crypto
@@ -107,7 +126,7 @@ export function useProbeEvents(options: UseProbeEventsOptions) {
       if (!batches.current.delete(batchId)) return
       throw error
     }
-  }, [finishBatch])
+  }, [connect, finishBatch])
 
   return { startBatch }
 }

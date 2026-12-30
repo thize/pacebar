@@ -26,11 +26,14 @@ vi.mock("@tauri-apps/api/event", () => ({
 }))
 
 vi.mock("@/lib/settings", () => ({
+  DEFAULT_PACE_THRESHOLDS: { healthy: 95, closeToLimit: 100 },
   getEnabledPluginIds: (settings: { order: string[]; disabled: string[] }) =>
     settings.order.filter((id) => !settings.disabled.includes(id)),
 }))
 
 import { useProbe } from "@/hooks/app/use-probe"
+import { buildWidgetRows } from "@/lib/widget-rows"
+import { formatUsageText } from "@/lib/widget-format"
 
 const NOW = 1_700_000_000_000
 const MIN = 60_000
@@ -62,6 +65,49 @@ describe("useProbe", () => {
       useProbe({ pluginSettings: { order: ["claude", "codex", "cursor"], disabled: [] } })
     )
   }
+
+  it("replaces a stale weekly zero in the widget on the next automatic pass after a lost result", async () => {
+    const id = "codex@a"
+    const pluginSettings = { order: [id, "codex@b", "claude"], disabled: [] }
+    const week = 7 * 24 * 60 * MIN
+    const weekly = (used: number) => ({
+      ...cached(id),
+      lines: [{ type: "progress", label: "Weekly", used, limit: 100, format: { kind: "percent" },
+        periodDurationMs: week, resetsAt: new Date(NOW + week * 0.88).toISOString() }],
+    })
+    state.invokeMock.mockResolvedValueOnce([{ ...weekly(0), fetchedAt: NOW - 20 * 60 * MIN }])
+      .mockImplementation(async (_, args) => args)
+    const { result } = renderHook(() => useProbe({ pluginSettings }))
+    const widget = () => {
+      const [row] = buildWidgetRows({
+        pluginSettings, pluginStates: result.current.pluginStates,
+        pluginsMeta: [{ id, name: "ChatGPT", iconUrl: "", brandColor: "#74AA9C",
+          lines: [{ type: "progress", label: "Weekly", scope: "overview" }], primaryCandidates: ["Weekly"] }],
+      })
+      return formatUsageText(row.fraction!, row.expectedFraction)
+    }
+    await act(async () => {
+      await result.current.hydrateProbeState()
+      result.current.handleRefreshAll()
+    })
+    const { batchId } = state.invokeMock.mock.calls[1][1]
+    act(() => {
+      for (const other of ["codex@b", "claude"]) {
+        state.listeners.get("probe:result")!({ payload: { batchId, output: cached(other) } })
+      }
+      state.listeners.get("probe:batch-complete")!({ payload: { batchId } })
+    })
+    expect(widget()).toBe("0%/12%")
+    await act(async () => { await vi.advanceTimersByTimeAsync(5 * MIN) })
+    const next = state.invokeMock.mock.calls[2][1]
+    expect(next.pluginIds).toContain(id)
+    act(() => {
+      state.listeners.get("probe:result")!({ payload: { batchId: next.batchId, output: weekly(17) } })
+      state.listeners.get("probe:result")!({ payload: { batchId, output: weekly(0) } })
+    })
+    expect(widget()).toBe("17%/12%")
+    expect(result.current.pluginStates[id]).toMatchObject({ loading: false, error: null })
+  })
 
   it("releases only unanswered accounts when a batch ends and lets them retry manually", async () => {
     state.invokeMock.mockResolvedValueOnce([cached("codex", NOW - 10 * MIN)])

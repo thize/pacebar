@@ -164,6 +164,32 @@ describe("useProbeEvents", () => {
     await expect(result.current.startBatch(["a"])).rejects.toThrow("boom")
   })
 
+  it("times out a stuck listener, retries setup and discards the late registration", async () => {
+    vi.useFakeTimers()
+    try {
+      let resolveLate!: (fn: () => void) => void
+      const late = new Promise<() => void>((resolve) => { resolveLate = resolve })
+      const unlisten = vi.fn()
+      listenMock.mockImplementationOnce(() => late)
+      invokeMock.mockImplementation(async (_, args) => args)
+      const { result } = renderHook(() =>
+        useProbeEvents({ onResult: vi.fn(), onBatchComplete: vi.fn() })
+      )
+      const first = result.current.startBatch(["codex"])
+      const timedOut = expect(first).rejects.toThrow(/timed out/i)
+      await vi.advanceTimersByTimeAsync(60_000)
+      await timedOut
+      expect(invokeMock).not.toHaveBeenCalled()
+      await expect(result.current.startBatch(["codex"])).resolves.toEqual(["codex"])
+      resolveLate(unlisten)
+      await Promise.resolve()
+      expect(unlisten).toHaveBeenCalledOnce()
+      expect(invokeMock).toHaveBeenCalledOnce()
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it("cancels before listeners are ready", async () => {
     const unlisten = vi.fn()
     const ref: { resolve: ((val: () => void) => void) | null } = { resolve: null }
